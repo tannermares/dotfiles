@@ -30,11 +30,11 @@ alias drb="rails db:rollback STEP=1 && RAILS_ENV=test rails db:rollback STEP=1 &
 alias restart="box restart-app"
 alias nginx-restart="sudo nginx -s reload"
 alias nginx-conf="code /usr/local/etc/nginx/conf.d/pco.conf"
-
-# Cloud Box
-alias cloudme="pco cloud-box up --tmux-iterm"
-alias cloudfix="pco cloud-box stop && aws sso logout && cloudme"
+alias poller="bundle exec rake message_bus:aws:sqs:poller:run"
 
 # AWS
 alias pi="pco aws-console pi"
 alias pco-aws="open -a /Applications/Firefox\ Developer\ Edition.app -g https://planningcenter.awsapps.com/start#/"
+
+# Claude
+alias claude-max="CLAUDE_CONFIG_DIR=$HOME/.claude-max claude"

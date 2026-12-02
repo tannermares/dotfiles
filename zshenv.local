@@ -1,1 +1,4 @@
 . "$HOME/.cargo/env"
+
+# uv
+export PATH="/Users/tanner/.local/bin:$PATH"
