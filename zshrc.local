@@ -1,8 +1,14 @@
+# PATH additions go before devbox global shellenv. It saves PATH as
+# DEVBOX_INIT_PATH, and devbox projects (via direnv) rebuild PATH from that
+# snapshot, dropping anything added after it.
+export PATH="$HOME/.local/bin:$PATH"
+. "$HOME/.cargo/env"
+source $HOME/pco-box/env.sh
+[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+
+eval "$(devbox global shellenv --preserve-path-stack -r)" && hash -r
 eval "$(direnv hook zsh)"
 eval "$($HOME/Code/pco/bin/pco init -)"
-source $HOME/pco-box/env.sh
 
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"
-
-[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
-. "$HOME/.cargo/env"
+export AWS_PROFILE=planningcenter-dev
