@@ -106,6 +106,9 @@ ln -fs $(pwd)/nvim/lua/plugins/colorscheme.lua ~/.config/nvim/lua/plugins/colors
 mkdir -p ~/.config/lazygit
 ln -fs $(pwd)/lazygit/tokyonight_night.yml ~/.config/lazygit/config.yml
 
+# Starship
+ln -fs $(pwd)/starship/starship.toml ~/.config/starship.toml
+
 # Symlink fish configs
 mkdir -p ~/.config/fish/conf.d
 ln -fs $(pwd)/fish/config.fish ~/.config/fish/config.fish
