@@ -62,7 +62,7 @@ Repos:
 $(printf '  %s\n' "${REPOS[@]}")
 
 Edit the REPOS list or extra_step() in $0 to change any of this.
-Set DX_CODE_DIR to use a directory other than ~/Code.
+Set DX_CODE_DIR to use a directory other than ~/Code. pco-box always lives in ~/pco-box.
 EOF
 }
 
@@ -144,6 +144,8 @@ in_env() {
 
 update_repo() {
   local name=$1 dir="$CODE_DIR/$1"
+  # pco-box's README installs it in ~ and env.sh, box and its scripts expect it there.
+  [[ $name == pco-box ]] && dir="$HOME/pco-box"
   echo "${bold}==> $name${reset}"
 
   if [[ ! -d $dir ]]; then
