@@ -8,7 +8,7 @@ source $HOME/pco-box/env.sh
 
 eval "$(devbox global shellenv --preserve-path-stack -r)" && hash -r
 eval "$(direnv hook zsh)"
-eval "$($HOME/Code/pco/bin/pco init -)"
+eval "$(/usr/local/bin/pco init -)"
 
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 export AWS_PROFILE=planningcenter-dev
