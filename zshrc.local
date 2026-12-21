@@ -12,3 +12,6 @@ eval "$(/usr/local/bin/pco init -)"
 
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 export AWS_PROFILE=planningcenter-dev
+
+# cloud-agent shell completion
+command -v cloud-agent >/dev/null 2>&1 && eval "$(cloud-agent completion print zsh)"
