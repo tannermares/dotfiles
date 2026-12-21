@@ -25,7 +25,9 @@ REPOS=(
   cloud-agent-linear-mcp
   cloud-agent-mcp
   cloud-agent-orchestrator
+  cloud-agent-profiles
   cloud-agent-symphony
+  dx-home
   pco-box
   pco2
   pco-trace_id
