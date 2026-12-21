@@ -40,6 +40,7 @@ Pull every DX repo in $CODE_DIR and make sure its dev environment loads.
   dx-update              update every repo
   dx-update core cli     only repos whose name contains "core" or "cli"
   dx-update --dry-run    show merged worktrees it would remove, change nothing
+  dx-update --t3         also remove merged T3 Code worktrees (~/.t3)
   dx-update --help       show this help
 
 For each repo:
@@ -54,8 +55,8 @@ For each repo:
 
 A worktree counts as merged when its branch's upstream is gone from GitHub,
 its changes are in origin/main (merged or squash-merged), and it has no
-uncommitted changes. Never-pushed branches, detached worktrees, and T3 Code
-worktrees (~/.t3) are left alone.
+uncommitted changes. Never-pushed branches and detached worktrees are left
+alone, and so are T3 Code worktrees (~/.t3) unless you pass --t3.
 
 Repos:
 $(printf '  %s\n' "${REPOS[@]}")
@@ -65,11 +66,15 @@ Set DX_CODE_DIR to use a directory other than ~/Code.
 EOF
 }
 
-dry_run=
-case "${1:-}" in
-  -h | --help | help) usage; exit 0 ;;
-  -n | --dry-run) dry_run=1; shift ;;
-esac
+dry_run= include_t3=
+while (($#)); do
+  case $1 in
+    -h | --help | help) usage; exit 0 ;;
+    -n | --dry-run) dry_run=1; shift ;;
+    --t3) include_t3=1; shift ;;
+    *) break ;;
+  esac
+done
 
 # True if branch $1's upstream was deleted (GitHub deletes it on merge).
 upstream_gone() {
@@ -93,7 +98,7 @@ clean_worktrees() {
   git worktree prune ${dry_run:+--dry-run}
   # Deepest paths first, so nested worktrees go before their parents.
   while IFS=$'\t' read -r path branch; do
-    [[ $path == "$HOME/.t3/"* ]] && continue
+    [[ -z $include_t3 && $path == "$HOME/.t3/"* ]] && continue
     upstream_gone "$branch" && merged_into "$branch" "$main" || continue
     if [[ -n $(git -C "$path" status --porcelain 2>/dev/null) ]]; then
       echo "$name: merged worktree has uncommitted changes, kept: $path" >>"$warnings_file"
