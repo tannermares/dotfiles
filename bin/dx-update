@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# dx-update: pull every DX repo and make sure its dev environment loads.
+#
+#   dx-update              update every repo below
+#   dx-update core cli     only repos whose name contains "core" or "cli"
+#   dx-update --dry-run    show merged worktrees it would remove
+#
+# Per repo: git pull --ff-only, remove merged worktrees, load the
+# direnv/devbox env (installing packages), download Go modules, then any
+# repo-specific setup step. See --help for details.
+
+set -uo pipefail
+
+CODE_DIR="${DX_CODE_DIR:-$HOME/Code}"
+
+REPOS=(
+  cloud-agent-attachments
+  cloud-agent-automations
+  cloud-agent-cli
+  cloud-agent-core
+  cloud-agent-gateway
+  cloud-agent-gateway-mcp-proxy
+  cloud-agent-git-proxy
+  cloud-agent-image-builder
+  cloud-agent-linear-mcp
+  cloud-agent-mcp
+  cloud-agent-orchestrator
+  cloud-agent-symphony
+  pco-box
+  pco2
+  pco-trace_id
+)
+
+usage() {
+  cat <<EOF
+Usage: dx-update [filter...]
+
+Pull every DX repo in $CODE_DIR and make sure its dev environment loads.
+
+  dx-update              update every repo
+  dx-update core cli     only repos whose name contains "core" or "cli"
+  dx-update --dry-run    show merged worktrees it would remove, change nothing
+  dx-update --help       show this help
+
+For each repo:
+  1. clone it if missing
+  2. git fetch --prune; if the checkout is on a merged branch, switch to main
+  3. git pull --ff-only (warns and continues if it can't, e.g. dirty tree)
+  4. remove merged worktrees and their branches (see below)
+  5. direnv allow + load the env (or devbox install if there's no .envrc)
+  6. go mod download for every go.mod
+  7. devbox run setup, if devbox.json defines one
+  8. repo-specific steps (cloud-agent-cli: make install)
+
+A worktree counts as merged when its branch's upstream is gone from GitHub,
+its changes are in origin/main (merged or squash-merged), and it has no
+uncommitted changes. Never-pushed branches, detached worktrees, and T3 Code
+worktrees (~/.t3) are left alone.
+
+Repos:
+$(printf '  %s\n' "${REPOS[@]}")
+
+Edit the REPOS list or extra_step() in $0 to change any of this.
+Set DX_CODE_DIR to use a directory other than ~/Code.
+EOF
+}
+
+dry_run=
+case "${1:-}" in
+  -h | --help | help) usage; exit 0 ;;
+  -n | --dry-run) dry_run=1; shift ;;
+esac
+
+# True if branch $1's upstream was deleted (GitHub deletes it on merge).
+upstream_gone() {
+  [[ $(git for-each-ref --format='%(upstream:track)' "refs/heads/$1") == "[gone]" ]]
+}
+
+# True if branch $1's changes are in $2, by ancestry or, for a squash merge,
+# by patch id: squash the branch onto its merge base and ask git cherry
+# whether $2 already has an equivalent commit.
+merged_into() {
+  git merge-base --is-ancestor "$1" "$2" && return 0
+  local base tmp
+  base=$(git merge-base "$2" "$1") || return 1
+  tmp=$(git commit-tree "$1^{tree}" -p "$base" -m squash) || return 1
+  [[ $(git cherry "$2" "$tmp") == -* ]]
+}
+
+# Remove worktrees whose branch is merged, then delete the branch.
+clean_worktrees() {
+  local main=$1 path branch
+  git worktree prune ${dry_run:+--dry-run}
+  # Deepest paths first, so nested worktrees go before their parents.
+  while IFS=$'\t' read -r path branch; do
+    [[ $path == "$HOME/.t3/"* ]] && continue
+    upstream_gone "$branch" && merged_into "$branch" "$main" || continue
+    if [[ -n $(git -C "$path" status --porcelain 2>/dev/null) ]]; then
+      echo "$name: merged worktree has uncommitted changes, kept: $path" >>"$warnings_file"
+      continue
+    fi
+    if [[ -n $dry_run ]]; then
+      echo "  would remove ${path/#$HOME/\~} ($branch)"
+    elif git worktree remove "$path" && git branch -D --quiet "$branch"; then
+      echo "  removed ${path/#$HOME/\~} ($branch)"
+    else
+      echo "$name: couldn't remove worktree $path" >>"$warnings_file"
+    fi
+  done < <(git worktree list --porcelain |
+    awk '/^worktree /{p=substr($0,10); n++} /^branch /{if (n>1) print p "\t" substr($0,19)}' |
+    sort -r)
+}
+
+# Repo-specific steps, run inside the repo's dev environment.
+extra_step() {
+  case "$1" in
+    cloud-agent-cli) make install ;;
+  esac
+}
+
+# Several repos import private planningcenter modules but don't set this.
+export GOPRIVATE="${GOPRIVATE:-github.com/planningcenter/*}"
+
+bold=$'\e[1m' red=$'\e[31m' green=$'\e[32m' yellow=$'\e[33m' reset=$'\e[0m'
+failures=()
+warnings_file=$(mktemp)
+trap 'rm -f "$warnings_file"' EXIT
+
+# Run a command in the repo's dev environment.
+in_env() {
+  if [[ -f .envrc ]]; then
+    direnv exec . "$@"
+  elif [[ -f devbox.json ]]; then
+    devbox run -- "$@"
+  else
+    "$@"
+  fi
+}
+
+update_repo() {
+  local name=$1 dir="$CODE_DIR/$1"
+  echo "${bold}==> $name${reset}"
+
+  if [[ ! -d $dir ]]; then
+    git clone "git@github.com:planningcenter/$name.git" "$dir" || return 1
+  fi
+  cd "$dir" || return 1
+
+  git fetch --prune --quiet || echo "$name: fetch failed" >>"$warnings_file"
+  local main cur
+  main=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || main=origin/main
+  cur=$(git branch --show-current)
+  if [[ -n $cur && $cur != "${main#origin/}" ]] && upstream_gone "$cur" &&
+    merged_into "$cur" "$main" && [[ -z $(git status --porcelain) ]]; then
+    if [[ -n $dry_run ]]; then
+      echo "  would switch from merged $cur to ${main#origin/}"
+    else
+      git switch --quiet "${main#origin/}" && git branch -D --quiet "$cur" &&
+        echo "  switched from merged $cur to ${main#origin/}"
+    fi
+  fi
+
+  if [[ -n $dry_run ]]; then
+    clean_worktrees "$main"
+    return 0
+  fi
+
+  local out
+  if ! out=$(git pull --ff-only --quiet 2>&1); then
+    echo "$name ($(git branch --show-current)) not pulled: ${out%%$'\n'*}" >>"$warnings_file"
+  fi
+  clean_worktrees "$main"
+
+  if [[ -f .envrc ]]; then
+    direnv allow . && direnv exec . true || return 1
+  elif [[ -f devbox.json ]]; then
+    devbox install || return 1
+  fi
+
+  # Tracked go.mod files only, so nested worktrees (.claude/worktrees/*)
+  # with their own un-allowed .envrc are never entered.
+  local mod
+  while IFS= read -r mod; do
+    (cd "$(dirname "$mod")" && in_env go mod download) || return 1
+  done < <(git ls-files -- ':(glob)**/go.mod')
+
+  if [[ -f devbox.json ]] && jq -e '.shell.scripts.setup' devbox.json >/dev/null 2>&1; then
+    devbox run setup || return 1
+  fi
+
+  extra_step "$name" || return 1
+}
+
+for name in "${REPOS[@]}"; do
+  if (($#)); then
+    match=
+    for f in "$@"; do [[ $name == *"$f"* ]] && match=1; done
+    [[ -n $match ]] || continue
+  fi
+  if ! (update_repo "$name"); then
+    failures+=("$name")
+    echo "${red}✗ $name failed${reset}"
+  fi
+done
+
+echo
+while IFS= read -r w; do echo "${yellow}! $w${reset}"; done <"$warnings_file"
+if ((${#failures[@]})); then
+  echo "${red}${bold}Failed: ${failures[*]}${reset}"
+  exit 1
+fi
+[[ -n $dry_run ]] && echo "${green}${bold}Dry run: nothing changed.${reset}" || echo "${green}${bold}All DX repos up to date.${reset}"
